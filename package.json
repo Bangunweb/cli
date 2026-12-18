@@ -1,0 +1,58 @@
+{
+  "name": "bangunweb",
+  "version": "1.0.0",
+  "description": "Connect Claude Code, Codex, OpenCode, Hermes, OpenClaw, Cline and Gemini CLI to BangunWeb AI Router in one command. One-click browser login, real test request, balance check.",
+  "type": "module",
+  "bin": {
+    "bangunweb": "bin/bangunweb.js",
+    "bw": "bin/bangunweb.js"
+  },
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "start": "node bin/bangunweb.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "bangunweb",
+    "ai",
+    "ai-router",
+    "claude-code",
+    "codex",
+    "opencode",
+    "hermes",
+    "openclaw",
+    "cline",
+    "gemini-cli",
+    "openai-compatible",
+    "anthropic-compatible",
+    "indonesia",
+    "cli"
+  ],
+  "homepage": "https://bangunweb.com/cli",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bangunweb/cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Bangunweb/cli/issues"
+  },
+  "author": "BangunWeb (https://bangunweb.com)",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@inquirer/prompts": "^7.10.1"
+  }
+}
