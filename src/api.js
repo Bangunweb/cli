@@ -180,6 +180,31 @@ async function streamTest(key, model, agent) {
   }
 }
 
+// ── Lapor aktivasi (POST /api/cli/v1/lapor) ─────────────────────────────────
+
+export const telemetryOff = () =>
+  process.env.BANGUNWEB_NO_TELEMETRY === "1" || process.env.DO_NOT_TRACK === "1" || process.env.BANGUNWEB_OFFLINE === "1";
+
+/**
+ * Lapor hasil uji per agen ke portal (ukur aktivasi). Isi: nama agen, versi CLI, ok/gagal + kode galat.
+ * Sekali coba, timeout pendek, galat diabaikan. Mati dengan BANGUNWEB_NO_TELEMETRY=1.
+ */
+export async function lapor(key, agen, { ok, status, kode } = {}, { timeoutMs = 4000 } = {}) {
+  if (telemetryOff() || !key) return { ok: false, skipped: true };
+  const body = { agen, versi: VERSION, hasil: ok ? "ok" : "gagal" };
+  if (!ok) {
+    body.kode = Number(status) || 0;
+    body.galat = String(kode || "").slice(0, 40);
+  }
+  return req(`${PORTAL()}/api/cli/v1/lapor`, { method: "POST", agent: agen, headers: auth(key), body, timeoutMs });
+}
+
+/** Lapor banyak agen sekaligus (paralel); tidak pernah melempar galat, tidak menunda lama. */
+export async function laporSemua(key, tests) {
+  if (telemetryOff() || !key || !tests?.length) return [];
+  return Promise.all(tests.map((x) => lapor(key, x.id, { ok: x.ok, status: x.status, kode: x.why?.kode }).catch(() => null)));
+}
+
 // ── Login 1 klik (device flow /api/device/*) ────────────────────────────────
 
 export async function deviceStart(client) {

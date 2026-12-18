@@ -43,12 +43,12 @@ Opsi: `--key/-k` (atau env `BANGUNWEB_API_KEY`), `--model/-m`, `--agents install
 |---|---|---|---|
 | `claude` | Claude Code | `~/.claude/settings.json` (env `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, model per tingkat) | Anthropic |
 | `codex` | Codex CLI | `~/.codex/config.toml` (provider `bangunweb`, `wire_api = "responses"`; `auth.json` tidak disentuh) | Responses |
-| `opencode` | OpenCode | `~/.config/opencode/opencode.json` (provider `bangunweb`) | OpenAI |
+| `opencode` | OpenCode | `~/.config/opencode/opencode.json` (provider `bangunweb` + instruksi `bangunweb-agent.md`; MCP akun bila `BANGUNWEB_MCP_KEY` diisi) | OpenAI |
 | `hermes` | Hermes Agent | `~/.hermes/config.yaml` blok `model:` (`provider: custom`) | OpenAI |
 | `openclaw` | OpenClaw | `~/.openclaw/openclaw.json` (`models.providers.bangunweb`) | OpenAI |
 | `cline` | Cline CLI 3.x | `~/.cline/data/settings/providers.json` | OpenAI |
 | `gemini` | Gemini CLI | `~/.gemini/.env` + `~/.gemini/settings.json` | Gemini |
-| `terminal` | Alat lain | `~/.bangunweb/env.sh` (+ `env.ps1`/`env.cmd` di Windows) + 1 baris di `~/.bashrc`/`~/.zshrc` | OpenAI |
+| `terminal` | Skrip / alat lain | `~/.bangunweb/env.sh` + 1 blok di `~/.bashrc`/`~/.zshrc`. Windows: `env.ps1`/`env.cmd` + variabel pengguna permanen (`setx`, dikembalikan oleh `reset`) | OpenAI |
 
 Variabel lingkungan yang dihormati: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`, `HERMES_HOME`,
 `OPENCLAW_CONFIG_PATH`, `OPENCLAW_STATE_DIR`, `CLINE_DIR`, `CLINE_DATA_DIR`. Di Windows Hermes memakai `%LOCALAPPDATA%\hermes`.
@@ -76,8 +76,14 @@ Saldo habis? `npx bangunweb saldo` menampilkan tautan beli token (QRIS) dan klai
 Matikan baris promo dengan `BANGUNWEB_NO_PROMO=1`.
 
 Data yang disimpan: `~/.bangunweb/config.json` (izin 600) berisi kunci yang dipakai ulang dan daftar berkas
-yang diubah (untuk `reset`). Kunci tidak pernah dicetak utuh ke layar. CLI hanya menghubungi `bangunweb.com` dan
-`router.bangunweb.com`; setiap permintaan uji membawa header `x-bwr-client: bangunweb-cli/<versi> <agen>`.
+yang diubah (untuk `reset`). Kunci tidak pernah dicetak utuh ke layar. Berkas config yang berupa symlink
+(dotfiles) tetap symlink; `reset` mengembalikan isi dan izin asli, dan tidak menyentuh berkas tanpa bagian BangunWeb.
+
+Jaringan: CLI hanya menghubungi `bangunweb.com` dan `router.bangunweb.com`. Setiap permintaan membawa header
+`x-bwr-client: bangunweb-cli/<versi> <agen>`. Sesudah uji, CLI melapor hasilnya per agen ke
+`bangunweb.com/api/cli/v1/lapor` (nama agen, versi CLI, berhasil/gagal + kode galat; tanpa isi percakapan,
+tanpa data mesin) agar kami tahu agen mana yang sering gagal dipasang. Matikan dengan `BANGUNWEB_NO_TELEMETRY=1`
+(atau `DO_NOT_TRACK=1`).
 
 ---
 
@@ -100,6 +106,10 @@ Supported agents: Claude Code, Codex CLI, OpenCode, Hermes Agent, OpenClaw, Clin
 generic terminal env file. See the table above for the exact files. `--json` is available for `apply`,
 `status`, `doctor`, `saldo`, `list`. Languages: Indonesian (default), English, Chinese (`--lang en|zh`).
 Requires Node.js 18+. Works on Linux, macOS, Windows and Termux.
+
+Privacy: after the test request the CLI reports one line per agent (agent id, CLI version, ok/failed + error
+code; no prompts, no machine data) to `bangunweb.com/api/cli/v1/lapor` so we can see which agents fail to set
+up. Opt out with `BANGUNWEB_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`. Promo line off: `BANGUNWEB_NO_PROMO=1`.
 
 Links: [Get a key](https://bangunweb.com/akun/ai?tab=kunci&dari=cli) ·
 [Buy tokens](https://bangunweb.com/akun/ai?tab=beli&dari=cli) · [Docs](https://bangunweb.com/cli)

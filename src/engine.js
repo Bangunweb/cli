@@ -1,10 +1,11 @@
 // Inti bersama wizard/apply/model/reset: cari kunci, susun rencana, tulis aman, kembalikan.
 import fs from "node:fs";
 import { ADAPTERS, byId, IDS } from "./adapters/index.js";
-import { readText, writeAtomic, backupOnce, removeFile, BACKUP_SUFFIX } from "./fsx.js";
+import { readText, writeAtomic, backupOnce, removeFile, fileMode, parseJsonText, BACKUP_SUFFIX } from "./fsx.js";
 import { ConfigError, UserError, isBwKey, sha, uniq } from "./util.js";
 import * as api from "./api.js";
 import { findKeyInText } from "./adapters/common.js";
+import { getUserEnv, setUserEnv, delUserEnv } from "./winenv.js";
 
 /** Status semua agen: terpasang? tersambung? (galat config dicatat, tidak dilempar). */
 export function scanAgents(ctx) {
@@ -97,7 +98,7 @@ export function buildPlans(ctx, ids, key, cfg, opts, extra = {}) {
     const m = modelsFor(id, cfg, opts);
     try {
       const p = a.plan(ctx, { key, router: cfg.router, ...m, opencodeModels: extra.opencodeModels });
-      return { id, adapter: a, ...m, files: p.files, notes: p.notes || [] };
+      return { id, adapter: a, ...m, files: p.files, notes: p.notes || [], winEnv: p.winEnv || null };
     } catch (e) {
       if (e instanceof ConfigError) return { id, adapter: a, ...m, error: e, files: [] };
       throw e;
@@ -121,7 +122,10 @@ export function writePlans(ctx, state, plans) {
       let entry = state.files[f.path];
       if (!entry) {
         entry = { agent: p.id, existed: cur !== null, backup: null };
-        if (cur !== null) entry.backup = backupOnce(f.path);
+        if (cur !== null) {
+          entry.backup = backupOnce(f.path);
+          entry.mode = fileMode(f.path); // izin asli, dikembalikan saat reset
+        }
       } else if (entry.existed && !entry.backup && cur !== null) {
         entry.backup = backupOnce(f.path);
       }
@@ -136,6 +140,15 @@ export function writePlans(ctx, state, plans) {
       entry.at = new Date().toISOString();
       state.files[f.path] = entry;
       written.push({ id: p.id, path: f.path });
+    }
+    if (ctx.isWin && p.winEnv?.length) {
+      // nilai lama dicatat sekali agar reset bisa mengembalikannya persis
+      state.winEnv = state.winEnv || {};
+      for (const [k, v] of p.winEnv) {
+        if (!(k in state.winEnv)) state.winEnv[k] = getUserEnv(k);
+        if (getUserEnv(k) === String(v)) continue;
+        if (setUserEnv(k, v)) written.push({ id: p.id, path: `HKCU\\Environment\\${k}` });
+      }
     }
     state.agents[p.id] = { model: p.model, at: new Date().toISOString() };
   }
@@ -162,7 +175,7 @@ export function resetAgents(ctx, state, ids, { dryRun = false } = {}) {
       if (entry && entry.hash === sha(cur)) {
         if (entry.existed && entry.backup && fs.existsSync(entry.backup)) {
           if (!dryRun) {
-            writeAtomic(p, readText(entry.backup), { secret: true, isWin: ctx.isWin });
+            writeAtomic(p, readText(entry.backup), { mode: entry.mode ?? null, isWin: ctx.isWin });
             removeFile(entry.backup);
           }
           out.push({ id, path: p, action: "restored" });
@@ -184,13 +197,39 @@ export function resetAgents(ctx, state, ids, { dryRun = false } = {}) {
       }
       if (entry && !dryRun) delete state.files[p];
     }
+    if (id === "terminal" && ctx.isWin && state.winEnv && Object.keys(state.winEnv).length) {
+      for (const [k, prev] of Object.entries(state.winEnv)) {
+        if (!dryRun) {
+          if (prev === null || prev === undefined) delUserEnv(k);
+          else setUserEnv(k, prev);
+        }
+        out.push({ id, path: `HKCU\\Environment\\${k}`, action: prev == null ? "removed" : "restored" });
+      }
+      if (!dryRun) delete state.winEnv;
+      did = true;
+    }
     if (!did) out.push({ id, action: "nothing" });
     if (!dryRun && state.agents) delete state.agents[id];
   }
   return out;
 }
 
+/** Berkas memuat jejak BangunWeb? (alamat router / kunci bwr_ / blok bertanda). */
+export function hasBwTrace(text) {
+  return /bangunweb|bwr_live_/i.test(String(text || ""));
+}
+
+function sameJson(a, b) {
+  try {
+    return JSON.stringify(parseJsonText(a).data) === JSON.stringify(parseJsonText(b).data);
+  } catch {
+    return false;
+  }
+}
+
 function stripFile(ctx, a, p, cur, dryRun) {
+  // Tidak ada bagian BangunWeb → jangan sentuh sama sekali (format & komentar pengguna tetap).
+  if (!hasBwTrace(cur)) return null;
   let next;
   try {
     next = a.strip(ctx, p, cur);
@@ -202,8 +241,8 @@ function stripFile(ctx, a, p, cur, dryRun) {
     if (!dryRun) removeFile(p);
     return "removed";
   }
-  if (next === cur) return null;
-  if (!dryRun) writeAtomic(p, next, { secret: true, isWin: ctx.isWin });
+  if (next === cur || (/\.json$/i.test(p) && sameJson(cur, next))) return null;
+  if (!dryRun) writeAtomic(p, next, { secret: false, isWin: ctx.isWin });
   return "cleaned";
 }
 

@@ -116,19 +116,36 @@ export function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
 }
 
+/** Jalur nyata: symlink (dotfiles, home-manager) diikuti agar tautannya tetap utuh. */
+export function realTarget(p) {
+  try {
+    if (fs.lstatSync(p).isSymbolicLink()) return fs.realpathSync(p);
+  } catch {
+    /* tidak ada / symlink putus → tulis di p */
+  }
+  return p;
+}
+
+/** Izin berkas saat ini (null bila tidak ada). */
+export function fileMode(p) {
+  try {
+    return fs.statSync(p).mode & 0o777;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Tulis atomik: berkas sementara di folder yang sama lalu rename.
- * secret=true → izin 600 (bukan Windows). Izin berkas lama dipertahankan bila lebih ketat.
+ * Symlink diikuti (yang ditulis berkas tujuannya, tautannya tetap).
+ * secret=true → izin 600 (bukan Windows). secret=false → izin berkas lama dipertahankan.
+ * mode=angka → izin itu persis (dipakai reset untuk mengembalikan izin asli).
  */
-export function writeAtomic(p, content, { secret = false, isWin = process.platform === "win32" } = {}) {
+export function writeAtomic(p, content, { secret = false, mode: forceMode = null, isWin = process.platform === "win32" } = {}) {
+  p = realTarget(p);
   ensureDir(path.dirname(p));
-  let mode = secret ? 0o600 : 0o644;
-  try {
-    const st = fs.statSync(p);
-    if (!secret) mode = st.mode & 0o777;
-  } catch {
-    /* berkas baru */
-  }
+  const cur = fileMode(p);
+  let mode = forceMode ?? (secret ? 0o600 : cur ?? 0o644);
   const tmp = `${p}.bw-tmp-${process.pid}-${Date.now()}`;
   fs.writeFileSync(tmp, content, { encoding: "utf8", mode });
   try {

@@ -3,6 +3,12 @@
 import { opencodeConfig, findBin, joinp } from "../paths.js";
 import { readJsonObject, parseJsonText, jsonText } from "../fsx.js";
 import { isBwUrl, PROVIDER_ID, PROVIDER_NAME, show, showKey } from "./common.js";
+import { PORTAL } from "../remote.js";
+
+// Sama dengan pemasang lama bangunweb.com/install: instruksi agen BangunWeb + MCP akun (opsional).
+const agentMd = () => `${PORTAL()}/bangunweb-agent.md`;
+const MCP_ID = "bangunweb";
+const okMcpKey = (k) => typeof k === "string" && /^[A-Za-z0-9_.|:-]{16,200}$/.test(k.trim());
 
 export default {
   id: "opencode",
@@ -64,6 +70,17 @@ export default {
       models: { ...(old.models || {}), ...models },
     };
     cfg.model = `${PROVIDER_ID}/${o.model}`;
+    // Instruksi agen BangunWeb (cara pasang/terbitkan situs, cek saldo) — URL saja, isi lain utuh.
+    const ins = Array.isArray(cfg.instructions) ? [...cfg.instructions] : cfg.instructions ? [cfg.instructions] : [];
+    if (!ins.includes(agentMd())) ins.push(agentMd());
+    cfg.instructions = ins;
+    // MCP akun BangunWeb hanya bila pengguna sengaja memberi BANGUNWEB_MCP_KEY (bukan otomatis dari login).
+    const mcpKey = ctx.env.BANGUNWEB_MCP_KEY;
+    if (okMcpKey(mcpKey)) {
+      cfg.mcp = { ...(cfg.mcp || {}) };
+      delete cfg.mcp["bangunweb-hosting"];
+      cfg.mcp[MCP_ID] = { type: "remote", url: `${PORTAL()}/api/mcp`, headers: { Authorization: `Bearer ${mcpKey.trim()}` }, enabled: true };
+    }
     const small = o.modelCepat || o.model;
     if (!String(cfg.small_model || "").startsWith(PROVIDER_ID + "/")) cfg.small_model = `${PROVIDER_ID}/${small}`;
     return {
@@ -80,6 +97,8 @@ export default {
             show("model", cfg.model),
             show("small_model", cfg.small_model),
             show("models", `${Object.keys(cfg.provider[PROVIDER_ID].models).length}`),
+            show("instructions", agentMd()),
+            ...(cfg.mcp?.[MCP_ID] && okMcpKey(mcpKey) ? [show(`mcp.${MCP_ID}`, `${PORTAL()}/api/mcp`)] : []),
           ],
         },
       ],
@@ -95,6 +114,14 @@ export default {
     }
     if (String(data.model || "").startsWith(PROVIDER_ID + "/")) delete data.model;
     if (String(data.small_model || "").startsWith(PROVIDER_ID + "/")) delete data.small_model;
+    if (Array.isArray(data.instructions)) {
+      data.instructions = data.instructions.filter((u) => u !== agentMd() && !/bangunweb\.com\/bangunweb-agent\.md$/.test(String(u)));
+      if (!data.instructions.length) delete data.instructions;
+    }
+    if (data.mcp && data.mcp[MCP_ID] && (data.mcp[MCP_ID].url === `${PORTAL()}/api/mcp` || /bangunweb\.com\/api\/mcp/.test(String(data.mcp[MCP_ID].url || "")))) {
+      delete data.mcp[MCP_ID];
+      if (!Object.keys(data.mcp).length) delete data.mcp;
+    }
     return jsonText(data);
   },
 

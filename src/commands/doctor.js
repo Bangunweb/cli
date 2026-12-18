@@ -6,7 +6,7 @@ import { c, sym, fmtNum, maskKey, VERSION } from "../util.js";
 import * as api from "../api.js";
 import { loadState } from "../state.js";
 import { scanAgents, findWorkingKey, modelsFor, FORMAT_NAMA } from "../engine.js";
-import { LOW_BALANCE, salesLines } from "./shared.js";
+import { LOW_BALANCE, salesLines, effBalance } from "./shared.js";
 import { ROUTER } from "../remote.js";
 
 export async function cmdDoctor(ctx, cfg, opts) {
@@ -51,10 +51,14 @@ export async function cmdDoctor(ctx, cfg, opts) {
   // 3. Saldo
   const acc = ki.account;
   if (acc) {
-    const bal = Number(acc.tokens_remaining);
-    if (bal <= 0) add("saldo", "fail", t("dr_balance"), t("balance_zero"), `${links.coba}  |  ${links.beli}`, { tokens_remaining: bal });
-    else if (bal < LOW_BALANCE) add("saldo", "warn", t("dr_balance"), `${fmtNum(bal, lang())}`, links.beli, { tokens_remaining: bal });
-    else add("saldo", "ok", t("dr_balance"), fmtNum(bal, lang()), "", { tokens_remaining: bal });
+    // saldo yang benar-benar bisa dipakai kunci ini (batas kunci bisa lebih kecil dari saldo akun)
+    const eb = effBalance(acc);
+    const akun = Number(acc.tokens_remaining);
+    const bal = eb.n ?? akun;
+    if (akun <= 0) add("saldo", "fail", t("dr_balance"), t("balance_zero"), `${links.coba}  |  ${links.beli}`, { tokens_remaining: akun });
+    else if (eb.byKey && bal <= 0) add("saldo", "fail", t("dr_balance"), t("key_limit_hit", { url: links.kunci }), links.kunci, { tokens_remaining: akun, sisa_batas_kunci: bal });
+    else if (bal < LOW_BALANCE) add("saldo", "warn", t("dr_balance"), eb.byKey ? t("balance_key", { n: fmtNum(bal, lang()) }) : fmtNum(bal, lang()), eb.byKey ? links.kunci : links.beli, { tokens_remaining: akun, ...(eb.byKey ? { sisa_batas_kunci: bal } : {}) });
+    else add("saldo", "ok", t("dr_balance"), eb.byKey ? t("balance_key", { n: fmtNum(bal, lang()) }) : fmtNum(bal, lang()), "", { tokens_remaining: akun, ...(eb.byKey ? { sisa_batas_kunci: bal } : {}) });
   } else add("saldo", "skip", t("dr_balance"), "-");
 
   // 4. Config tiap agen
@@ -111,7 +115,8 @@ export async function cmdDoctor(ctx, cfg, opts) {
       continue;
     }
     const found = catalog.list.find((x) => x.id === m);
-    if (found) add(`model:${m}`, "ok", t("dr_model", { model: m }), found.bangunweb?.serves ? `→ ${found.bangunweb.serves}` : "");
+    // Model merek (bw-*) tidak membuka nama model pemasok di baliknya.
+    if (found) add(`model:${m}`, "ok", t("dr_model", { model: m }), found.bangunweb?.serves && !/^bw-/.test(m) ? `→ ${found.bangunweb.serves}` : "");
     else add(`model:${m}`, "fail", t("dr_model", { model: m }), t("e_404", { model: m }), t("e_404_fix"));
   }
 

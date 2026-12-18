@@ -63,6 +63,23 @@ const id = {
   test_fail: "{fmt} · {model} gagal: {msg}",
   test_skipped: "Uji dilewati (--no-test).",
   done: "Siap.",
+  yes: "Ya",
+  no: "Tidak",
+  done_partial: "Terpasang, tapi sebagian belum bisa dipakai.",
+  done_test_fail: "Terpasang, tapi uji gagal: belum bisa dipakai.",
+  done_no_balance: "Terpasang, tapi belum bisa dipakai: saldo habis.",
+  card_not_working: "belum jalan",
+  card_skipped: "dilewati (berkas config rusak, tidak diubah)",
+  card_buy: "Beli token:",
+  card_trial: "Atau klaim token coba:",
+  card_doctor: "Cari penyebabnya:",
+  balance_key: "Sisa batas kunci ini: {n} token",
+  key_limit_hit: "Batas token kunci ini sudah habis (saldo akun masih ada). Naikkan batasnya atau buat kunci baru: {url}",
+  run_terminal_win: "Variabel sudah dipasang permanen untuk akun Windows-mu. Buka jendela PowerShell/CMD BARU lalu pakai alat apa pun yang mendukung OpenAI.",
+  lbl_terminal: "untuk skrip / alat lain",
+  install_skip: "{name} dilewati karena belum terpasang. Pasang dulu, lalu jalankan lagi: npx bangunweb",
+  inq_help: "panah = pindah, spasi = pilih, a = semua, enter = lanjut",
+  inq_help_select: "panah = pindah, enter = pilih",
   run: "Jalankan",
   run_terminal: "Muat variabel lalu pakai alat apa pun yang mendukung OpenAI:",
   balance: "Sisa saldo: {n} token",
@@ -172,6 +189,9 @@ Opsi:
   -v, --version         Versi
   -h, --help            Bantuan ini
 
+Variabel: BANGUNWEB_NO_PROMO=1 (tanpa baris promo), BANGUNWEB_NO_TELEMETRY=1 (tanpa lapor hasil uji),
+          BANGUNWEB_MCP_KEY (MCP akun BangunWeb di OpenCode)
+
 Contoh:
   npx bangunweb
   npx bangunweb apply --agents claude,opencode --model bw-swift --yes
@@ -241,6 +261,23 @@ const en = {
   test_fail: "{fmt} · {model} failed: {msg}",
   test_skipped: "Test skipped (--no-test).",
   done: "Ready.",
+  yes: "Yes",
+  no: "No",
+  done_partial: "Installed, but some agents are not working yet.",
+  done_test_fail: "Installed, but the test failed: not usable yet.",
+  done_no_balance: "Installed, but not usable yet: your balance is empty.",
+  card_not_working: "not working yet",
+  card_skipped: "skipped (config file is broken, left unchanged)",
+  card_buy: "Buy tokens:",
+  card_trial: "Or claim trial tokens:",
+  card_doctor: "Find the cause:",
+  balance_key: "Remaining limit for this key: {n} tokens",
+  key_limit_hit: "This key's token limit is used up (your account still has balance). Raise the limit or create a new key: {url}",
+  run_terminal_win: "The variables are saved permanently for your Windows account. Open a NEW PowerShell/CMD window, then use any OpenAI-compatible tool.",
+  lbl_terminal: "for scripts / other tools",
+  install_skip: "{name} skipped because it is not installed. Install it, then run again: npx bangunweb",
+  inq_help: "arrows = move, space = select, a = all, enter = continue",
+  inq_help_select: "arrows = move, enter = choose",
   run: "Run",
   run_terminal: "Load the variables, then use any OpenAI-compatible tool:",
   balance: "Balance: {n} tokens",
@@ -343,6 +380,9 @@ Options:
   -v, --version         Version
   -h, --help            This help
 
+Env: BANGUNWEB_NO_PROMO=1 (no promo line), BANGUNWEB_NO_TELEMETRY=1 (no test-result report),
+     BANGUNWEB_MCP_KEY (BangunWeb account MCP in OpenCode)
+
 Examples:
   npx bangunweb
   npx bangunweb apply --agents claude,opencode --model bw-swift --yes
@@ -412,6 +452,23 @@ const zh = {
   test_fail: "{fmt} · {model} 失败：{msg}",
   test_skipped: "已跳过测试（--no-test）。",
   done: "就绪。",
+  yes: "是",
+  no: "否",
+  done_partial: "已安装，但部分智能体暂不可用。",
+  done_test_fail: "已安装，但测试失败：暂不可用。",
+  done_no_balance: "已安装，但暂不可用：余额已用完。",
+  card_not_working: "暂不可用",
+  card_skipped: "已跳过（配置文件损坏，未修改）",
+  card_buy: "购买令牌：",
+  card_trial: "或领取试用令牌：",
+  card_doctor: "查找原因：",
+  balance_key: "此密钥剩余额度：{n} 令牌",
+  key_limit_hit: "此密钥的令牌额度已用完（账户仍有余额）。请提高额度或新建密钥：{url}",
+  run_terminal_win: "变量已为你的 Windows 账户永久保存。请打开新的 PowerShell/CMD 窗口，然后使用任何兼容 OpenAI 的工具。",
+  lbl_terminal: "用于脚本 / 其他工具",
+  install_skip: "{name} 未安装，已跳过。安装后再运行：npx bangunweb",
+  inq_help: "方向键 = 移动，空格 = 选择，a = 全选，回车 = 继续",
+  inq_help_select: "方向键 = 移动，回车 = 选择",
   run: "运行",
   run_terminal: "加载变量后，即可使用任何兼容 OpenAI 的工具：",
   balance: "余额：{n} 令牌",
@@ -513,6 +570,9 @@ const zh = {
       --lang id|en|zh   语言（默认：跟随系统）
   -v, --version         版本
   -h, --help            帮助
+
+环境变量：BANGUNWEB_NO_PROMO=1（不显示推广），BANGUNWEB_NO_TELEMETRY=1（不上报测试结果），
+          BANGUNWEB_MCP_KEY（在 OpenCode 中启用 BangunWeb 账户 MCP）
 
 示例：
   npx bangunweb

@@ -65,18 +65,37 @@ async function prompts() {
   return P;
 }
 
+const tip = (text) => ({ style: { keysHelpTip: () => c.dim(text) } });
+
 export const ask = {
   async select(message, choices, def) {
     const p = await prompts();
-    return p.select({ message, choices, default: def });
+    return p.select({ message, choices, default: def, theme: tip(t("inq_help_select")) });
   },
   async checkbox(message, choices) {
     const p = await prompts();
-    return p.checkbox({ message, choices, required: true, pageSize: 10 });
+    // Bantuan & galat inquirer bawaan berbahasa Inggris → diganti teks sesuai bahasa CLI.
+    return p.checkbox({
+      message,
+      choices,
+      pageSize: 10,
+      instructions: c.dim(t("inq_help")),
+      validate: (sel) => (sel.length ? true : t("need_one")),
+    });
   },
+  // Ya/Tidak sebagai pilihan panah: confirm bawaan inquirer hanya paham y/n Inggris
+  // (mengetik "tidak" malah dianggap jawaban bawaan = ya).
   async confirm(message, def = true) {
     const p = await prompts();
-    return p.confirm({ message, default: def });
+    return p.select({
+      message,
+      choices: [
+        { name: t("yes"), value: true },
+        { name: t("no"), value: false },
+      ],
+      default: def,
+      theme: tip(t("inq_help_select")),
+    });
   },
   async input(message, opts = {}) {
     const p = await prompts();

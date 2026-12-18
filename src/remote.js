@@ -64,13 +64,18 @@ function sane(j) {
 }
 
 /** Ambil config publik (timeout pendek); gagal/aneh → bawaan. Router override env tetap menang. */
-export async function loadRemote({ fetchImpl = globalThis.fetch, timeoutMs = 6000 } = {}) {
+export async function loadRemote({ fetchImpl = globalThis.fetch, timeoutMs = 6000, agent = "cli" } = {}) {
   const base = bawaan();
   if (process.env.BANGUNWEB_OFFLINE === "1") return base;
   const url = process.env.BANGUNWEB_CONFIG_URL || `${PORTAL()}/api/cli/v1/config`;
   try {
     const r = await fetchImpl(url, {
-      headers: { accept: "application/json", "user-agent": `bangunweb-cli/${VERSION}` },
+      headers: {
+        accept: "application/json",
+        "user-agent": `bangunweb-cli/${VERSION}`,
+        // hitungan kasar pemasangan per agen (tanpa data pribadi); mati dengan BANGUNWEB_NO_TELEMETRY=1
+        ...(process.env.BANGUNWEB_NO_TELEMETRY === "1" || process.env.DO_NOT_TRACK === "1" ? {} : { "x-bwr-client": `bangunweb-cli/${VERSION} ${agent}` }),
+      },
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!r.ok) return base;

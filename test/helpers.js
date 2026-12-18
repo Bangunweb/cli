@@ -8,6 +8,7 @@ import { bawaan } from "../src/remote.js";
 export const KEY = "bwr_live_" + "a".repeat(40);
 export const KEY2 = "bwr_live_" + "b".repeat(40);
 export const KEY_EMPTY = "bwr_live_" + "e".repeat(40); // saldo 0
+export const KEY_LIMIT = "bwr_live_" + "l".repeat(40); // saldo akun besar, batas kunci hampir habis
 
 export function tmpHome() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "bwcli-home-"));
@@ -33,13 +34,13 @@ export const mode = (p) => fs.statSync(p).mode & 0o777;
 export function mockServer() {
   const log = [];
   let devicePolls = 0;
-  const balance = { [KEY]: 9_000_000, [KEY2]: 9_000_000, [KEY_EMPTY]: 0 };
+  const balance = { [KEY]: 9_000_000, [KEY2]: 9_000_000, [KEY_EMPTY]: 0, [KEY_LIMIT]: 9_000_000 };
   const srv = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => {
       const auth = String(req.headers.authorization || "").replace(/^Bearer\s+/, "") || req.headers["x-api-key"] || req.headers["x-goog-api-key"] || "";
-      log.push({ method: req.method, url: req.url, client: req.headers["x-bwr-client"] || null, auth });
+      log.push({ method: req.method, url: req.url, client: req.headers["x-bwr-client"] || null, auth, body });
       const json = (code, o, h = {}) => {
         res.writeHead(code, { "content-type": "application/json", ...h });
         res.end(JSON.stringify(o));
@@ -59,11 +60,15 @@ export function mockServer() {
         return json(200, { status: "ok", api_key: KEY, account: { email: "uji@contoh.id" } });
       }
       if (u === "/v1/models" && req.method === "GET") {
-        return json(200, { data: ["bw-swift", "bw-focus", "bw-pro", "deepseek-v4-pro"].map((id) => ({ id, capabilities: { tools: true }, bangunweb: { kind: "text" }, pricing: { input_per_million: 500 } })) });
+        return json(200, { data: ["bw-swift", "bw-focus", "bw-pro", "deepseek-v4-pro"].map((id) => ({ id, capabilities: { tools: true }, bangunweb: { kind: "text", serves: "pemasok-rahasia" }, pricing: { input_per_million: 500 } })) });
       }
       if (u === "/v1/setup/opencode") return json(200, { config: { provider: { bangunweb: { models: { "bw-swift": { name: "Swift", limit: { context: 128000, output: 16384 } }, "bw-focus": { name: "Focus", limit: { context: 128000, output: 16384 } } } } } } });
       if (!(auth in balance)) return json(401, { error: { type: "authentication_error", message: "Kunci API tidak dikenal." } });
-      if (u === "/v1/account") return json(200, { email: "uji@contoh.id", key_name: "Uji", tokens_remaining: balance[auth], key_limit: null, key_tokens_used: 0, last_7_days: { requests: 3, billed_tokens: 1000 } });
+      if (u === "/api/cli/v1/lapor") return json(200, { ok: true });
+      if (u === "/v1/account") {
+        const lim = auth === KEY_LIMIT ? { key_limit: 300_000, key_tokens_used: 299_000 } : { key_limit: null, key_tokens_used: 0 };
+        return json(200, { email: "uji@contoh.id", key_name: "Uji", tokens_remaining: balance[auth], ...lim, last_7_days: { requests: 3, billed_tokens: 1000 } });
+      }
       if (balance[auth] <= 0) return json(402, { error: { type: "insufficient_quota", message: "Saldo token tidak cukup. Isi ulang di /akun/ai" } });
       const model = b.model || (u.match(/models\/([^:]+):/) || [])[1];
       if (model && !["bw-swift", "bw-focus", "bw-pro", "deepseek-v4-pro"].includes(model)) return json(404, { error: { type: "model_not_found", message: "no model" } });

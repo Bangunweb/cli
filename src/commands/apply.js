@@ -31,6 +31,7 @@ export function printPreview(plans, state) {
       if (!isNew && !state.files?.[f.path]) out.sub(t("preview_backup", { path: f.path + BACKUP_SUFFIX }));
       if (f.hadComment) out.warn(t("comments_lost", { name: p.adapter.nama, file: f.path }));
     }
+    for (const n of p.notes || []) if (!/^[a-z_]+$/.test(n)) out.sub(n); // kunci i18n (mis. gemini_trust) tampil di kartu akhir
   }
 }
 const sym2 = (isNew) => (isNew ? `(${t("preview_new")})` : "");
@@ -48,6 +49,7 @@ export async function commit(ctx, state, plans, keyInfo, cfg, opts) {
     tests: [],
     account: keyInfo.account ? { email: keyInfo.account.email, tokens_remaining: keyInfo.account.tokens_remaining } : null,
   };
+  const skipped = plans.filter((p) => p.error);
   if (!good.length) return { result, code: 1 };
   if (opts.dryRun) {
     if (!opts.json) out.info(t("dry_run"));
@@ -70,6 +72,7 @@ export async function commit(ctx, state, plans, keyInfo, cfg, opts) {
     }
     result.tests = await runTests(good, keyInfo.key, cfg, { onResult: (r) => !opts.json && printTest(r) });
     saldoHabis = result.tests.some((x) => x.why?.saldo);
+    await api.laporSemua(keyInfo.key, result.tests); // aktivasi per agen (BANGUNWEB_NO_TELEMETRY=1 mematikan)
   } else if (!opts.json) out.info(t("test_skipped"));
   // saldo terbaru sesudah uji
   const acc = await api.account(keyInfo.key);
@@ -78,11 +81,12 @@ export async function commit(ctx, state, plans, keyInfo, cfg, opts) {
   const sales = salesLines(account, cfg, { saldoHabis });
   result.sales = sales.map((s) => s.text);
   if (!opts.json) {
-    finalCard(ctx, good, account, cfg, result.tests);
+    finalCard(ctx, good, account, cfg, result.tests, { skipped });
     printSales(sales);
     envConflictNotice(ctx, good);
   }
-  result.ok = plans.every((p) => !p.error) && result.tests.every((x) => x.ok);
+  result.skipped = skipped.map((p) => p.id);
+  result.ok = !skipped.length && result.tests.every((x) => x.ok);
   return { result, code: result.ok ? 0 : 1 };
 }
 

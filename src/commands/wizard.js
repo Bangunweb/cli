@@ -37,24 +37,35 @@ export async function cmdWizard(ctx, cfg, opts) {
   if (opts.agents) ids = parseAgents(opts.agents, scan);
   else {
     const choices = scan.map((s) => {
-      const tag = s.inspect?.configured ? t("lbl_connected") : s.id === "terminal" ? "OpenAI env" : s.installed ? t("lbl_installed") : t("lbl_missing");
+      const tag = s.inspect?.configured ? t("lbl_connected") : s.id === "terminal" ? t("lbl_terminal") : s.installed ? t("lbl_installed") : t("lbl_missing");
       return { name: `${s.adapter.nama.padEnd(12)} ${c.dim(tag)}`, short: s.adapter.nama, value: s.id, checked: s.installed && s.id !== "terminal" };
     });
-    ids = await ask.checkbox(`${t("choose_agents")} ${c.dim(t("choose_hint"))}`, choices);
+    ids = await ask.checkbox(t("choose_agents"), choices);
   }
   if (!ids.length) throw new UserError(t("need_one"));
+  // Agen yang belum terpasang: tawarkan pasang. Ditolak/gagal → dilewati (tidak menulis config agen yang tak ada).
+  const skip = [];
   for (const id of ids) {
     const s = scan.find((x) => x.id === id);
     const spec = s.adapter.install?.(ctx);
     if (s.installed || !spec) continue;
-    if (!(await ask.confirm(`${t("offer_install", { name: s.adapter.nama })}\n  ${c.dim(spec.show)}`, true))) continue;
+    if (!(await ask.confirm(`${t("offer_install", { name: s.adapter.nama })}\n  ${c.dim(spec.show)}`, true))) {
+      skip.push(id);
+      out.info(t("install_skip", { name: s.adapter.nama }));
+      continue;
+    }
     out.info(t("installing", { name: s.adapter.nama, cmd: spec.show }));
     const ok = await runInstall(ctx, spec);
     if (ok) {
       out.ok(t("install_ok", { name: s.adapter.nama }));
       if (!s.adapter.detect(ctx).installed) out.info(t("install_path", { bin: s.adapter.bin }));
-    } else out.fail(t("install_fail", { name: s.adapter.nama, cmd: spec.show }));
+    } else {
+      out.fail(t("install_fail", { name: s.adapter.nama, cmd: spec.show }));
+      skip.push(id);
+    }
   }
+  ids = ids.filter((i) => !skip.includes(i));
+  if (!ids.length) throw new UserError(t("need_one"));
   scan = scanAgents(ctx);
 
   // ── 2. Akun ────────────────────────────────────────────────────────────────

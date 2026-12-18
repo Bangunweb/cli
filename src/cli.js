@@ -7,6 +7,7 @@ import { VERSION, UserError, ConfigError, c } from "./util.js";
 import { cmdWizard } from "./commands/wizard.js";
 import { cmdApply } from "./commands/apply.js";
 import { cmdDoctor } from "./commands/doctor.js";
+import { IDS as AGEN_IDS } from "./adapters/index.js";
 import { cmdStatus, cmdSaldo, cmdModel, cmdReset, cmdList } from "./commands/misc.js";
 
 const COMMANDS = ["apply", "status", "doctor", "model", "saldo", "balance", "reset", "list", "help", "version"];
@@ -99,7 +100,9 @@ export async function main(argv = process.argv.slice(2)) {
   if (opts.json) setQuiet(true);
   const ctx = makeCtx();
   try {
-    const cfg = await loadRemote();
+    const one = String(opts.agents || "").toLowerCase();
+    const agent = /^[a-z]+$/.test(one) && AGEN_IDS.includes(one) ? one : cmd === "doctor" ? "doctor" : "cli";
+    const cfg = await loadRemote({ agent });
     switch (cmd) {
       case "wizard":
         return await cmdWizard(ctx, cfg, opts);

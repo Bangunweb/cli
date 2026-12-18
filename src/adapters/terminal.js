@@ -83,6 +83,12 @@ export default {
         secret: true,
         ringkas: [show("env.cmd", "set OPENAI_BASE_URL=...")],
       });
+      // Permanen untuk akun Windows (setx → HKCU\Environment): jendela baru langsung terisi.
+      return {
+        files,
+        winEnv: v,
+        notes: ["setx: BANGUNWEB_API_KEY, BANGUNWEB_BASE_URL, BANGUNWEB_MODEL, OPENAI_BASE_URL, OPENAI_API_BASE, OPENAI_API_KEY"],
+      };
     } else {
       const rc = shellRc(ctx);
       if (rc) {

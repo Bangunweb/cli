@@ -356,3 +356,120 @@ test("Windows: jalur %USERPROFILE% & LOCALAPPDATA, env.ps1/env.cmd, tanpa rc", (
   assert.ok(paths.some((p) => p.endsWith("env.ps1")));
   assert.ok(paths.every((p) => !p.endsWith(".bashrc")));
 });
+
+// ── Perbaikan review 18 Des ────────────────────────────────────────────────
+import path from "node:path";
+import { setRunner } from "../src/winenv.js";
+import { effBalance } from "../src/commands/shared.js";
+
+test("symlink dotfiles: apply & reset menulis ke target, tautan tetap symlink, izin asli kembali", () => {
+  const home = tmpHome();
+  const ctx = ctxFor(home);
+  write(home + "/dot/bashrc", "alias ll='ls -l'\n");
+  fs.chmodSync(home + "/dot/bashrc", 0o644);
+  fs.symlinkSync(home + "/dot/bashrc", home + "/.bashrc");
+  const st = fresh();
+  apply(ctx, st, ["terminal"]);
+  assert.ok(fs.lstatSync(home + "/.bashrc").isSymbolicLink(), "masih symlink sesudah apply");
+  assert.match(read(home + "/dot/bashrc"), /bangunweb/);
+  resetAgents(ctx, st, ["terminal"]);
+  assert.ok(fs.lstatSync(home + "/.bashrc").isSymbolicLink(), "masih symlink sesudah reset");
+  assert.equal(read(home + "/dot/bashrc"), "alias ll='ls -l'\n");
+  assert.equal(mode(home + "/dot/bashrc"), 0o644);
+});
+
+test("symlink claude settings.json (dotfiles): tetap symlink, target berisi kunci 600", () => {
+  const home = tmpHome();
+  const ctx = ctxFor(home);
+  write(home + "/dot/claude.json", JSON.stringify({ theme: "dark" }));
+  fs.mkdirSync(home + "/.claude", { recursive: true });
+  fs.symlinkSync(home + "/dot/claude.json", P.claudeSettings(ctx));
+  const st = fresh();
+  apply(ctx, st, ["claude"]);
+  assert.ok(fs.lstatSync(P.claudeSettings(ctx)).isSymbolicLink());
+  assert.equal(JSON.parse(read(home + "/dot/claude.json")).env.ANTHROPIC_AUTH_TOKEN, KEY);
+  assert.equal(mode(home + "/dot/claude.json"), 0o600);
+  resetAgents(ctx, st, ["claude"]);
+  assert.ok(fs.lstatSync(P.claudeSettings(ctx)).isSymbolicLink());
+  assert.deepEqual(JSON.parse(read(home + "/dot/claude.json")), { theme: "dark" });
+});
+
+test("reset tidak menyentuh berkas tanpa bagian BangunWeb (isi, komentar, mtime utuh)", () => {
+  const home = tmpHome();
+  const ctx = ctxFor(home);
+  const f = P.claudeSettings(ctx);
+  const raw = '{\n  // komentar pengguna\n  "theme":"dark","env":{"FOO":"1"}\n}\n';
+  write(f, raw);
+  const t0 = fs.statSync(f).mtimeMs;
+  const res = resetAgents(ctx, fresh(), ["claude", "opencode", "terminal"]);
+  assert.equal(read(f), raw);
+  assert.equal(fs.statSync(f).mtimeMs, t0);
+  assert.ok(res.filter((r) => r.id === "claude").every((r) => r.action === "nothing"), JSON.stringify(res));
+});
+
+test("Windows Terminal: setx permanen (HKCU) lalu reset mengembalikan nilai lama / menghapus", () => {
+  const reg = { OPENAI_API_KEY: "sk-lama-milik-pengguna" };
+  const calls = [];
+  setRunner((cmd, args) => {
+    calls.push([cmd, ...args].join(" "));
+    if (cmd === "setx") {
+      reg[args[0]] = args[1];
+      return { status: 0 };
+    }
+    if (cmd === "reg" && args[0] === "query") return args[3] in reg ? { status: 0, stdout: `\r\nHKEY_CURRENT_USER\\Environment\r\n    ${args[3]}    REG_SZ    ${reg[args[3]]}\r\n` } : { status: 1 };
+    if (cmd === "reg" && args[0] === "delete") {
+      delete reg[args[3]];
+      return { status: 0 };
+    }
+    return { status: 1 };
+  });
+  try {
+    const home = tmpHome();
+    const ctx = { ...ctxFor(home), platform: "win32", isWin: true };
+    const st = fresh();
+    apply(ctx, st, ["terminal"]);
+    assert.equal(reg.OPENAI_API_KEY, KEY);
+    assert.equal(reg.BANGUNWEB_API_KEY, KEY);
+    assert.equal(reg.OPENAI_BASE_URL, C.router.openai);
+    const n = calls.length;
+    apply(ctx, st, ["terminal"]); // jalankan ulang: tidak setx lagi bila nilai sama
+    assert.ok(!calls.slice(n).some((c) => c.startsWith("setx")));
+    resetAgents(ctx, st, ["terminal"]);
+    assert.equal(reg.OPENAI_API_KEY, "sk-lama-milik-pengguna", "nilai lama pengguna kembali");
+    assert.ok(!("BANGUNWEB_API_KEY" in reg), "variabel buatan kita dihapus");
+    assert.equal(st.winEnv, undefined);
+  } finally {
+    setRunner(null);
+  }
+});
+
+test("opencode: instruksi agen BangunWeb ditambah sekali; MCP hanya dengan BANGUNWEB_MCP_KEY; reset membuang keduanya", () => {
+  const home = tmpHome();
+  const f = P.opencodeConfig(ctxFor(home));
+  write(f, JSON.stringify({ instructions: ["AGENTS.md"], mcp: { lain: { type: "local", command: ["x"] } } }));
+  const ctx = ctxFor(home, { BANGUNWEB_MCP_KEY: "mcp_" + "z".repeat(30) });
+  const st = fresh();
+  apply(ctx, st, ["opencode"]);
+  apply(ctx, st, ["opencode"]);
+  let j = JSON.parse(read(f));
+  assert.equal(j.instructions.filter((u) => /bangunweb-agent\.md$/.test(u)).length, 1);
+  assert.ok(j.instructions.includes("AGENTS.md"));
+  assert.match(j.mcp.bangunweb.url, /\/api\/mcp$/);
+  assert.ok(j.mcp.lain);
+  const h2 = tmpHome();
+  apply(ctxFor(h2), fresh(), ["opencode"]);
+  assert.equal(JSON.parse(read(P.opencodeConfig(ctxFor(h2)))).mcp, undefined, "tanpa MCP_KEY tidak ada MCP");
+  // pengguna mengubah berkas → reset membuang bagian BangunWeb saja
+  j.theme = "x";
+  write(f, JSON.stringify(j));
+  resetAgents(ctx, st, ["opencode"]);
+  j = JSON.parse(read(f));
+  assert.deepEqual(j.instructions, ["AGENTS.md"]);
+  assert.deepEqual(Object.keys(j.mcp), ["lain"]);
+});
+
+test("effBalance: batas kunci yang lebih kecil menang", () => {
+  assert.deepEqual(effBalance({ tokens_remaining: 5_502_815, key_limit: 300_000, key_tokens_used: 34_556 }), { n: 265_444, byKey: true });
+  assert.deepEqual(effBalance({ tokens_remaining: 1000, key_limit: 300_000, key_tokens_used: 0 }), { n: 1000, byKey: false });
+  assert.deepEqual(effBalance({ tokens_remaining: 7, key_limit: null }), { n: 7, byKey: false });
+});

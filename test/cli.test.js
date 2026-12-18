@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { tmpHome, mockServer, read, KEY, KEY_EMPTY } from "./helpers.js";
+import fs from "node:fs";
+import { tmpHome, mockServer, read, write, KEY, KEY_EMPTY, KEY_LIMIT } from "./helpers.js";
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "bangunweb.js");
 let srv;
@@ -163,4 +164,90 @@ test("login 1 klik (device flow) menyerahkan kunci", async () => {
   assert.equal(started.code, "ABCD-2345");
   const startCall = srv.log.find((l) => l.url === "/api/device/start");
   assert.ok(startCall);
+});
+
+// ── Perbaikan review 18 Des ────────────────────────────────────────────────
+
+test("lapor aktivasi: 1 POST /api/cli/v1/lapor per agen + header x-bwr-client di config", async () => {
+  const home = tmpHome();
+  const n0 = srv.log.length;
+  const r = await run(home, ["apply", "--agents", "claude,codex", "--key", KEY, "--json"]);
+  assert.equal(r.code, 0, r.out + r.err);
+  const mine = srv.log.slice(n0);
+  const lap = mine.filter((l) => l.url === "/api/cli/v1/lapor");
+  assert.equal(lap.length, 2, JSON.stringify(lap));
+  const agen = lap.map((l) => JSON.parse(l.body).agen).sort();
+  assert.deepEqual(agen, ["claude", "codex"]);
+  for (const l of lap) {
+    const b = JSON.parse(l.body);
+    assert.equal(b.hasil, "ok");
+    assert.equal(b.versi, "1.0.0");
+    assert.equal(l.auth, KEY);
+    assert.match(l.client, new RegExp(`^bangunweb-cli/1\\.0\\.0 ${b.agen}$`));
+    assert.ok(!l.body.includes(KEY), "kunci tidak dikirim di body");
+  }
+  const conf = mine.find((l) => l.url === "/api/cli/v1/config");
+  assert.match(conf.client, /^bangunweb-cli\/1\.0\.0 cli$/);
+});
+
+test("lapor saat gagal membawa kode galat; BANGUNWEB_NO_TELEMETRY=1 mematikan lapor & header config", async () => {
+  let n0 = srv.log.length;
+  await run(tmpHome(), ["apply", "--agents", "opencode", "--key", KEY_EMPTY, "--json"]);
+  const lap = srv.log.slice(n0).filter((l) => l.url === "/api/cli/v1/lapor");
+  assert.equal(lap.length, 1);
+  const b = JSON.parse(lap[0].body);
+  assert.equal(b.hasil, "gagal");
+  assert.equal(b.kode, 402);
+  assert.equal(b.galat, "402");
+  n0 = srv.log.length;
+  const r = await run(tmpHome(), ["apply", "--agents", "opencode", "--key", KEY, "--json"], { BANGUNWEB_NO_TELEMETRY: "1" });
+  assert.equal(r.code, 0);
+  const mine = srv.log.slice(n0);
+  assert.equal(mine.filter((l) => l.url === "/api/cli/v1/lapor").length, 0);
+  assert.equal(mine.find((l) => l.url === "/api/cli/v1/config").client, null);
+});
+
+test("saldo 0: kartu TIDAK bilang 'Siap.', judul jujur + tautan beli di dalam kartu, keluar 1", async () => {
+  const r = await run(tmpHome(), ["apply", "--agents", "codex", "--key", KEY_EMPTY]);
+  assert.equal(r.code, 1);
+  assert.ok(!/│\s+Siap\./.test(r.out), r.out);
+  assert.match(r.out, /Terpasang, tapi belum bisa dipakai: saldo habis/);
+  const card = r.out.slice(r.out.indexOf("┌"), r.out.indexOf("┘"));
+  assert.match(card, /Beli token:.*akun\/ai\?tab=beli&dari=cli/);
+  assert.match(card, /token coba/);
+  assert.ok(!/Jalankan: codex\s+\(bw-focus\)\s*│/.test(card) || /belum jalan/.test(card));
+});
+
+test("agen dengan config rusak dilewati → keluar 1 + disebut di kartu (meski --no-test)", async () => {
+  const home = tmpHome();
+  write(home + "/.config/opencode/opencode.json", "{ broken");
+  const r = await run(home, ["apply", "--agents", "opencode,claude", "--key", KEY, "--no-test"]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /OpenCode\s+dilewati/);
+  assert.equal(read(home + "/.config/opencode/opencode.json"), "{ broken");
+  const j = await run(home, ["apply", "--agents", "opencode,claude", "--key", KEY, "--no-test", "--json"]);
+  assert.equal(j.code, 1);
+  assert.deepEqual(j.json.skipped, ["opencode"]);
+});
+
+test("kunci berbatas: kartu menampilkan sisa batas kunci, bukan saldo akun", async () => {
+  const r = await run(tmpHome(), ["apply", "--agents", "codex", "--key", KEY_LIMIT]);
+  assert.match(r.out, /Sisa batas kunci ini: 1\.000 token/, r.out);
+  assert.ok(!/Sisa saldo: 9\.000\.000/.test(r.out));
+});
+
+test("doctor tidak membuka model pemasok di balik model merek bw-*", async () => {
+  const home = tmpHome();
+  await run(home, ["apply", "--agents", "codex", "--key", KEY, "--no-test", "--json"]);
+  const r = await run(home, ["doctor", "--json"]);
+  for (const ch of r.json.cek.filter((x) => x.id.startsWith("model:bw-"))) assert.ok(!ch.detail.includes("→"), ch.detail);
+});
+
+test("doctor: kunci berbatas → saldo yang dilaporkan = sisa batas kunci", async () => {
+  const home = tmpHome();
+  await run(home, ["apply", "--agents", "codex", "--key", KEY_LIMIT, "--no-test", "--json"]);
+  const r = await run(home, ["doctor", "--json", "--no-test"]);
+  const s = r.json.cek.find((x) => x.id === "saldo");
+  assert.equal(s.status, "warn");
+  assert.equal(s.data.sisa_batas_kunci, 1000);
 });

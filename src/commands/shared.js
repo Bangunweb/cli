@@ -49,6 +49,11 @@ export function salesLines(account, cfg, { saldoHabis = false } = {}) {
   const lines = [];
   const L = cfg.tautan || {};
   const bal = Number(account?.tokens_remaining);
+  const eb = effBalance(account);
+  if (eb.byKey && eb.n !== null && eb.n <= 0 && !(Number.isFinite(bal) && bal <= 0)) {
+    lines.push({ kind: "warn", text: t("key_limit_hit", { url: L.kunci }) });
+    return lines;
+  }
   if (saldoHabis || (Number.isFinite(bal) && bal <= 0)) {
     lines.push({ kind: "warn", text: pesan(cfg, "saldo_habis") ? `${pesan(cfg, "saldo_habis")} ${L.beli}` : t("balance_zero") });
     lines.push({ kind: "link", text: pesan(cfg, "token_coba") ? `${pesan(cfg, "token_coba")} ${L.coba}` : t("claim_trial", { url: L.coba }) });
@@ -80,23 +85,65 @@ export function runLine(ctx, p) {
   return p.adapter.run;
 }
 
-export function finalCard(ctx, plans, account, cfg, tests) {
-  const okPlans = plans.filter((p) => !p.error);
-  const allOk = tests.length ? tests.every((x) => x.ok) : true;
-  const lines = [];
-  lines.push(c.bold(allOk ? c.green(t("done")) : c.yellow(t("done"))));
-  for (const p of okPlans) {
-    lines.push(`${c.dim((p.adapter.nama + "          ").slice(0, 12))} ${t("run")}: ${c.bold(runLine(ctx, p))}  ${c.dim("(" + p.model + ")")}`);
+/**
+ * Saldo yang benar-benar bisa dipakai kunci ini: saldo akun, atau sisa batas kunci bila lebih kecil.
+ * {n, byKey} — byKey=true artinya yang membatasi adalah batas kunci, bukan saldo akun.
+ */
+export function effBalance(a) {
+  if (!a) return { n: null, byKey: false };
+  const bal = Number(a.tokens_remaining);
+  let n = Number.isFinite(bal) ? bal : null;
+  let byKey = false;
+  const lim = Number(a.key_limit);
+  if (Number.isFinite(lim) && lim > 0) {
+    const left = Math.max(0, lim - (Number(a.key_tokens_used) || 0));
+    if (n === null || left < n) {
+      n = left;
+      byKey = true;
+    }
   }
-  if (account && Number.isFinite(Number(account.tokens_remaining))) {
-    lines.push(t("balance", { n: fmtNum(account.tokens_remaining, lang()) }));
+  return { n, byKey };
+}
+
+/**
+ * Kartu akhir. Judul jujur: "Siap" hanya bila uji lulus; semua uji gagal → "Terpasang, tapi belum
+ * bisa dipakai" + jalan keluarnya (beli/klaim coba saat saldo habis, doctor untuk galat lain).
+ */
+export function finalCard(ctx, plans, account, cfg, tests, { skipped = [] } = {}) {
+  const okPlans = plans.filter((p) => !p.error);
+  const nOk = tests.filter((x) => x.ok).length;
+  const allOk = tests.length ? nOk === tests.length : true;
+  const noneOk = tests.length > 0 && nOk === 0;
+  const saldoHabis = tests.some((x) => !x.ok && x.why?.saldo);
+  const L = cfg.tautan || {};
+  const lines = [];
+  if (allOk && !skipped.length) lines.push(c.bold(c.green(t("done"))));
+  else if (noneOk) lines.push(c.bold(c.red(saldoHabis ? t("done_no_balance") : t("done_test_fail"))));
+  else lines.push(c.bold(c.yellow(t("done_partial"))));
+  const failIds = new Set(tests.filter((x) => !x.ok).map((x) => x.id));
+  for (const p of okPlans) {
+    const mark = failIds.has(p.id) ? c.red(` (${t("card_not_working")})`) : "";
+    lines.push(`${c.dim((p.adapter.nama + "          ").slice(0, 12))} ${t("run")}: ${c.bold(runLine(ctx, p))}  ${c.dim("(" + p.model + ")")}${mark}`);
+  }
+  for (const p of skipped) lines.push(c.yellow(`${(p.adapter.nama + "          ").slice(0, 12)} ${t("card_skipped")}`));
+  const eb = effBalance(account);
+  if (eb.n !== null) lines.push(eb.byKey ? t("balance_key", { n: fmtNum(eb.n, lang()) }) : t("balance", { n: fmtNum(eb.n, lang()) }));
+  if (noneOk && saldoHabis) {
+    lines.push("");
+    lines.push(c.bold(t("card_buy")) + " " + L.beli);
+    lines.push(t("card_trial") + " " + L.coba);
+  } else if (!allOk) {
+    lines.push("");
+    lines.push(t("card_doctor") + " " + c.bold("npx bangunweb doctor"));
   }
   out.blank();
   out.box(lines);
+  if (noneOk) return; // petunjuk pemakaian tak berguna selama belum bisa dipakai
   if (okPlans.some((p) => p.id === "gemini")) out.info(t("gemini_trust"));
   if (okPlans.some((p) => p.id === "terminal")) {
-    out.info(t("run_terminal"));
-    out.cmd(`curl ${cfg.router.openai}/chat/completions -H "Authorization: Bearer $OPENAI_API_KEY" -H "Content-Type: application/json" -d '{"model":"${okPlans.find((p) => p.id === "terminal").model}","messages":[{"role":"user","content":"halo"}]}'`);
+    out.info(ctx.isWin ? t("run_terminal_win") : t("run_terminal"));
+    if (!ctx.isWin)
+      out.cmd(`curl ${cfg.router.openai}/chat/completions -H "Authorization: Bearer $OPENAI_API_KEY" -H "Content-Type: application/json" -d '{"model":"${okPlans.find((p) => p.id === "terminal").model}","messages":[{"role":"user","content":"halo"}]}'`);
   }
 }
 
